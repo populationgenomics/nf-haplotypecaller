@@ -1,7 +1,7 @@
 {
     "$schema": "https://json-schema.org/draft/2020-12/schema",
-    "$id": "https://raw.githubusercontent.com/populationgenomics/nf-variant-call/main/nextflow_schema.json",
-    "title": "nf-variant-call parameters",
+    "$id": "https://raw.githubusercontent.com/populationgenomics/nf-haplotypcaller/main/nextflow_schema.json",
+    "title": "nf-haplotypcaller parameters",
     "description": "CRAM -> single-sample reblocked gVCF with GATK HaplotypeCaller, plus gVCF QC, driven by Metamist cohorts or sequencing groups. main.nf validates these itself; this schema drives launch forms.",
     "type": "object",
     "$defs": {

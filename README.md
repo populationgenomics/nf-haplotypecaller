@@ -1,4 +1,4 @@
-# nf-variant-call
+# nf-haplotypcaller
 
 Genotyping of Metamist sequencing groups: CRAM -> single-sample reblocked gVCF with GATK HaplotypeCaller,
 followed by gVCF QC. Both are published to and registered in each SG's own dataset.

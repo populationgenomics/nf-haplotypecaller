@@ -1,4 +1,4 @@
-# nf-variant-call: implementation plan
+# nf-haplotypcaller: implementation plan
 
 This plan builds the pipeline in [DESIGN.md](DESIGN.md) step by step. Each step ends in a state that's committed,
 lint-clean and tested. Most steps can be tested offline: pytest for the scripts, and `nextflow run -stub` for
@@ -42,7 +42,7 @@ CRAM copied to local disk.
 ## Phase 1: scaffold
 
 **1.1 Repo tooling.** Copy these from nf-align and rename them:
-- `pyproject.toml`: name `nf-variant-call`, the same dependencies, ruff and pytest settings.
+- `pyproject.toml`: name `nf-haplotypcaller`, the same dependencies, ruff and pytest settings.
 - `.github/workflows/{lint,nf_lint,test}.yaml`.
 - `.gitignore` entries for `work/`, `results/` and `.nextflow*`.
 - Run `uv lock`.

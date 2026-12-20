@@ -1,12 +1,12 @@
 [project]
-name = 'nf-variant-call'
+name = 'nf-haplotypecaller'
 description = 'Nextflow genotyping pipeline (GATK HaplotypeCaller -> reblocked gVCF + gVCF QC) driven by Metamist cohorts'
 readme = 'README.md'
 requires-python = '>=3.11'
 version = '0.1.0'
 license = { file = 'LICENSE' }
 # bin/build_samplesheet.py; registration (cpg_utils) runs only inside the cpg container
-dependencies = ['metamist>=7.13.0']
+dependencies = ['metamist>=8.0.0']
 
 [dependency-groups]
 dev = ['pytest', 'ruff']

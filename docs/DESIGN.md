@@ -1,4 +1,4 @@
-# nf-variant-call: design brief
+# nf-haplotypcaller: design brief
 
 This pipeline genotypes the short-read sequencing groups of a set of Metamist cohorts, or of a list of
 sequencing groups, which can come from several datasets. For each SG it produces a single-sample, reblocked
