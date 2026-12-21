@@ -35,7 +35,10 @@ if [[ $# -gt 1 ]]; then
         -O merged.g.vcf.gz
     GVCF=merged.g.vcf.gz
 else
-    GVCF=$1
+    # a local name for the one staged gVCF, so re-indexing it below writes a new index here. The staged .tbi
+    # beside it is a symlink to the GENOTYPE_INTERVAL task's output, which would be rewritten through it
+    GVCF=input.g.vcf.gz
+    ln -s "$1" "${GVCF}"
 fi
 
 GVCF_NODP=${SG_ID}-nodp.g.vcf.gz

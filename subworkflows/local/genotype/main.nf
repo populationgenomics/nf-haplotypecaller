@@ -57,10 +57,11 @@ workflow GENOTYPE {
             [meta, gvcfs, tbis] + staged(meta)
         }
 
-    // the GATK version and contamination, recorded by the task, go into meta for the gvcf analysis
+    // the GATK version and contamination, recorded by the task, go into meta for the gvcf analysis. The
+    // contamination is a number, exactly as freemix.sh read it (which checked it is one)
     def postprocessed = POSTPROC_GVCF(grouped, noalt_bed, gq_bands)
         .map { meta, gvcf, tbi, version, contamination ->
-            [meta + [gatk_version: version.text.trim(), contamination: contamination.text.trim()], gvcf, tbi]
+            [meta + [gatk_version: version.text.trim(), contamination: contamination.text.trim().toBigDecimal()], gvcf, tbi]
         }
 
     emit:

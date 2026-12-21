@@ -117,6 +117,25 @@ def test_one_gvcf_is_postprocessed_without_merging(postproc, tmp_path):
     assert (workdir / 'CPG1.g.vcf.gz.tbi').exists()
 
 
+def test_one_staged_gvcfs_index_is_never_written_through_its_symlink(postproc, tmp_path):
+    # staged as Nextflow does: symlinks in in/ to the files in the GENOTYPE_INTERVAL task's work dir. Re-indexing
+    # through the .tbi symlink would rewrite that task's output, so it's made read-only, as a check
+    (tmp_path / 'upstream').mkdir()
+    upstream = write_gvcf(tmp_path / 'upstream' / 'CPG1.0001.g.vcf.gz', CONTIGS)
+    index = Path(f'{upstream}.tbi')
+    index.chmod(0o444)
+    before = (index.read_bytes(), index.stat().st_mtime_ns)
+    staged = tmp_path / 'work' / 'in'
+    staged.mkdir(parents=True)
+    for name in [upstream.name, index.name]:
+        (staged / name).symlink_to(upstream.parent / name)
+    result, workdir, _calls = postproc(Path('in') / upstream.name)
+    assert result.returncode == 0, result.stdout + result.stderr
+    assert (index.read_bytes(), index.stat().st_mtime_ns) == before
+    assert (staged / index.name).is_symlink()
+    assert (workdir / 'CPG1.g.vcf.gz.tbi').exists()
+
+
 def test_the_sample_is_renamed_and_info_dp_and_ds_are_dropped(postproc, tmp_path):
     gvcf = write_gvcf(tmp_path / 'CPG1.0001.g.vcf.gz', CONTIGS)
     result, workdir, _calls = postproc(gvcf)

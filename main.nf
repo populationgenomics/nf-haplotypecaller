@@ -15,15 +15,17 @@ include { REGISTER_ANALYSIS as REGISTER_GVCF_QC } from './modules/local/register
 /*
  * Types only: the defaults are in nextflow.config, which conf/base.config reads before this script is parsed.
  * Nextflow converts command-line values to these types (`--register false` is a Boolean), and fails the run if a
- * param without `?` has no value.
+ * param without `?` has no value. The ID lists are Objects, read by idList(): a comma-separated String on the command
+ * line, or a list from a params file (YAML or JSON) or config file. Typed String, a list would become the String
+ * '[a, b]'; typed List<String>, a command-line value would be refused.
  */
 params {
     dataset: String
     sequencing_type: String
     accessLevel: String
     arGuid: String
-    cohorts: String? // or a list, from a config file
-    sgids: String?   // or a list, from a config file
+    cohorts: Object? // a String, or a list (idList())
+    sgids: Object?   // a String, or a list (idList())
     output_root: String?
 
     register: Boolean
@@ -110,9 +112,11 @@ def uriOf(path) {
     path.scheme == 'file' ? path.toString() : path.toUriString()
 }
 
-// a list from config, or a comma/space separated string from the command line
+// a list from a params or config file, or a comma/space separated string from the command line. Each ID is trimmed,
+// so a stray space in a list item can't make it miss
 def idList(param) {
-    (param instanceof List) ? param : param.toString().tokenize(', ')
+    def ids = (param instanceof List) ? param : param.toString().tokenize(', ')
+    ids.collect { id -> id.toString().trim() }.findAll { id -> id }
 }
 
 // what the params block can't check: allowed values, and params that are needed together or not at all
@@ -123,7 +127,8 @@ def validateParams() {
     if (!(params.accessLevel in ['full', 'standard', 'test'])) {
         error("--accessLevel must be full, standard or test, got '${params.accessLevel}'")
     }
-    if ([params.cohorts, params.sgids].count { input -> input } != 1) {
+    // counted as given only if it holds an ID, so an empty list, or one of blanks, isn't
+    if ([params.cohorts, params.sgids].count { input -> input && idList(input) } != 1) {
         error('Provide exactly one of --cohorts or --sgids')
     }
     if (params.genotyping_intervals < 0) {
@@ -263,7 +268,8 @@ workflow {
     if (params.register) {
         // one analysis per new gVCF, with its index as a secondary file. Its meta records how it was made: the
         // reference and CRAM it came from, the caller, that it wasn't genotyped in DRAGEN mode (unlike cpg-flow's),
-        // and the contamination fraction it was genotyped with
+        // and the contamination fraction it was genotyped with. Registered as JSON, so dragen_mode is a boolean and
+        // contamination a number
         def registered = REGISTER_GVCF(
             genotyped.gvcf.map { meta, _gvcf, _tbi ->
                 def files = gvcfFiles(meta)

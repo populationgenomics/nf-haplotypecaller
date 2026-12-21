@@ -1,4 +1,4 @@
-# nf-haplotypcaller: design brief
+# nf-haplotypecaller: design brief
 
 This pipeline genotypes the short-read sequencing groups of a set of Metamist cohorts, or of a list of
 sequencing groups, which can come from several datasets. For each SG it produces a single-sample, reblocked
@@ -28,7 +28,7 @@ bucket and registered in that dataset's Metamist project.
 | `sequencing_type`                                     | `genome` or `exome`                                                                                                                                                               |
 | `accessLevel`                                         | `full` / `standard` (equivalent), or `test`. Applies to the whole run                                                                                                             |
 | `arGuid`                                              | the analysis-runner GUID. Mandatory                                                                                                                                               |
-| `cohorts` **or** `sgids`                              | exactly one: Metamist cohort IDs, or Metamist SG IDs                                                                                                                              |
+| `cohorts` **or** `sgids`                              | exactly one: Metamist cohort IDs, or Metamist SG IDs. Comma-separated on the command line, or a list in a params or config file                                                    |
 | `output_root`                                         | null by default. If set (the `test` profile sets `results`), outputs go to `<output_root>/<ds>/` instead of the dataset bucket                                                    |
 | `aligned_ref_fasta`                                   | the reference of a CRAM whose `cram` analysis doesn't record one: the DRAGEN-masked FASTA, as in nf-align                                                                         |
 | `genotyped_ref_fasta`                                 | the reference of a gVCF whose `gvcf` analysis doesn't record one (every gVCF cpg-flow made): the same DRAGEN-masked FASTA. Only used for QC-only SGs                              |
@@ -224,26 +224,30 @@ affects the gVCF's registration: that SG can get QC later through `--qc_genotype
 ### 7. Registration (`REGISTER_GVCF`, `REGISTER_GVCF_QC`)
 
 Both use the `REGISTER_ANALYSIS` process taken from nf-align, included twice. Neither runs with
-`--register false`. Both poll for up to `register_wait_minutes` for their published files.
+`--register false`. Both poll for up to `register_wait_minutes` for their published files. Unlike nf-align, it
+registers with `bin/register_analysis.py`, which calls `cpg_utils.metamist_registration.create_new` with the
+analysis meta given as JSON. `cpg_utils`' own CLI takes `--meta k=v` and makes every value a string, so
+`dragen_mode=false` would be the truthy string `"false"`. Here `dragen_mode` is a boolean and `contamination` a
+number.
 
 `REGISTER_GVCF` runs once per newly genotyped SG, in the SG's own project:
 
 ```
-python3 -m cpg_utils.metamist_registration --project <SG's dataset>[-test] --output <gvcf> --type gvcf \
+register_analysis.py --project <SG's dataset>[-test] --output <gvcf> --type gvcf \
     --secondary index=<gvcf>.tbi --sgs <sg> \
-    --meta sequencing_type=<type> ar-guid=<arGuid> ref_fasta=<ref> cram=<source CRAM> \
-           caller=gatk-<version> dragen_mode=false contamination=<FREEMIX>
+    --meta '{"sequencing_type": "<type>", "ar-guid": "<arGuid>", "ref_fasta": "<ref>", "cram": "<source CRAM>",
+             "caller": "gatk-<version>", "dragen_mode": false, "contamination": <FREEMIX>}'
 ```
 
 `REGISTER_GVCF_QC` runs once the SG's gVCF QC is complete *and* its `gvcf` analysis exists (registered by
 `REGISTER_GVCF`, or already, for a QC-only SG). So a `gvcf_qc` analysis never points at an unregistered gVCF:
 
 ```
-python3 -m cpg_utils.metamist_registration --project <SG's dataset>[-test] --output <gvcf> --type gvcf_qc \
+register_analysis.py --project <SG's dataset>[-test] --output <gvcf> --type gvcf_qc \
     --secondary variant_calling_summary_metrics=<dir>/<sg>.variant_calling_summary_metrics \
         variant_calling_detail_metrics=<dir>/<sg>.variant_calling_detail_metrics \
         bcftools_stats=<dir>/<sg>.bcftools-stats \
-    --sgs <sg> --meta sequencing_type=<type> ar-guid=<arGuid>
+    --sgs <sg> --meta '{"sequencing_type": "<type>", "ar-guid": "<arGuid>"}'
 ```
 
 `gvcf_qc` is a new Metamist analysis type, and it has to exist before a registering run. The back-fill of
@@ -295,7 +299,7 @@ exact `machineType` per attempt.
 | process                           | CPUs           | memory          | disk (genome / exome)              | machine type, by attempt                          |
 |-----------------------------------|----------------|-----------------|------------------------------------|---------------------------------------------------|
 | `GENOTYPE_INTERVAL`               | 4              | 26 GB × attempt | 20 / 20 GB (the CRAM isn't staged) | `n2-highmem-4`, `n2-highmem-8`, `n2-highmem-16`   |
-| `POSTPROC_GVCF`                   | 2              | 7 GB × attempt  | N × 1.5 + 2 GB / 20 GB             | `e2-highmem-2`, `e2-highmem-4`, `e2-highmem-8`    |
+| `POSTPROC_GVCF`                   | 2              | 7 GB × attempt  | 50 / 20 GB (whatever N is)         | `e2-highmem-2`, `e2-highmem-4`, `e2-highmem-8`    |
 | `VARIANT_CALLING_METRICS`         | 2              | 8 GB × attempt  | 50 / 20 GB                         | `e2-highmem-2`, `e2-highmem-4`, `e2-highmem-8`    |
 | `BCFTOOLS_STATS`                  | 1              | 2 GB × attempt  | 50 / 20 GB                         | `e2-standard-2`, `e2-standard-2`, `e2-standard-4` |
 | `MAKE_INTERVALS`                  | 1              | 2 GB            | default                            | `e2-standard-2`                                   |
@@ -314,6 +318,7 @@ subworkflows/local/gvcf_qc/      GVCF_QC
 modules/local/<process>/         build_samplesheet, preflight, make_intervals, genotype_interval, postproc_gvcf, variant_calling_metrics, bcftools_stats, register_analysis
 bin/build_samplesheet.py         cohorts or SG IDs -> sample sheet (needs only `metamist`)
 bin/freemix.sh                   .selfSM -> FREEMIX
+bin/register_analysis.py         registration with typed analysis meta (needs `cpg_utils`)
 bin/postproc_gvcf.sh             merge + cpg-flow's postprocessing
 test/                            pytest: sample sheet unit tests, stub runs of main.nf, the <NON_REF> filter fixture
 ```

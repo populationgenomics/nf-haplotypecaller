@@ -4,6 +4,7 @@ genotype, CPG4 and CPG5 are genotyped, and only CPG5 has no gVCF QC. Placeholder
 tests are skipped when nextflow isn't on PATH."""
 
 import csv
+import json
 import shutil
 import subprocess
 from pathlib import Path
@@ -210,6 +211,48 @@ def test_workflow_needs_every_container(run, tmp_path, name):
     result, _out, tasks = run('-c', str(unset))
     assert result.returncode != 0
     assert f'Parameter `{name}` is required' in result.stdout + result.stderr
+    assert not tasks
+
+
+@pytest.mark.parametrize('param', ['cohorts', 'sgids'])
+@pytest.mark.parametrize(
+    'source',
+    [
+        'command line',
+        'command line, with spaces',
+        'config file list',
+        'params file list',
+    ],
+)
+def test_ids_are_read_from_the_command_line_or_a_list_in_a_file(run, tmp_path, param, source):
+    ids = ['COH1', 'COH2'] if param == 'cohorts' else ['CPG1', 'CPG2']
+    inputs: tuple = ()
+    if source == 'command line':
+        inputs = (f'--{param}', ','.join(ids))
+    elif source == 'command line, with spaces':
+        inputs = (f'--{param}', ', '.join(ids))
+    elif source == 'config file list':
+        # a stray space in an item is trimmed. A list typed as a String would have become '[COH1, COH2]'
+        config = tmp_path / 'ids.config'
+        config.write_text(f"params.{param} = ['{ids[0]}', ' {ids[1]}']\n")
+        inputs = ('-c', str(config))
+    else:
+        params_file = tmp_path / 'params.yaml'
+        params_file.write_text(f'{param}:\n' + ''.join(f'  - {i}\n' for i in ids))
+        inputs = ('-params-file', str(params_file))
+    result, _out, tasks = run(inputs=inputs)
+    assert result.returncode == 0, result.stdout + result.stderr
+    command = (task_dir(tasks, tmp_path, 'BUILD_SAMPLESHEET') / '.command.out').read_text()
+    assert f' --{param} {" ".join(ids)} --aligned-ref-fasta ' in command
+
+
+@pytest.mark.parametrize('value', ['[]', "['', ' ']"])
+def test_an_empty_id_list_counts_as_not_given(run, tmp_path, value):
+    config = tmp_path / 'ids.config'
+    config.write_text(f'params.cohorts = {value}\n')
+    result, _out, tasks = run(inputs=('-c', str(config)))
+    assert result.returncode != 0
+    assert 'Provide exactly one of --cohorts or --sgids' in result.stdout + result.stderr
     assert not tasks
 
 
@@ -581,6 +624,12 @@ def registration(tasks: list[dict], tmp_path: Path, process: str, sg_id: str) ->
     return (task_dir(tasks, tmp_path, f'{process} ({sg_id})') / '.command.out').read_text().strip()
 
 
+def registration_meta(command: str) -> tuple[str, dict]:
+    """A printed registration command, split into the command before --meta, and the analysis meta it parses to."""
+    command, meta = command.split(' --meta ')
+    return command, json.loads(meta)
+
+
 @pytest.mark.parametrize(('access_level', 'suffix'), [('standard', ''), ('test', '-test')])
 def test_each_new_gvcf_is_registered_at_its_published_path_in_its_sgs_project(run, tmp_path, access_level, suffix):
     result, out, tasks = run('--register', 'true', '--accessLevel', access_level, '--genotyping_intervals', '2')
@@ -590,12 +639,21 @@ def test_each_new_gvcf_is_registered_at_its_published_path_in_its_sgs_project(ru
         gvcf = gvcf_dir(out, ds) / f'{sg_id}.g.vcf.gz'
         cram = tmp_path / 'data' / sg_id / f'{sg_id}.cram'
         # output_root decides the location, not the access level
-        assert registration(tasks, tmp_path, 'REGISTER_GVCF', sg_id) == (
-            f'python3 -m cpg_utils.metamist_registration --dry --project {ds}{suffix} --output {gvcf} --type gvcf '
-            f'--secondary index={gvcf}.tbi --sgs {sg_id} '
-            f'--meta sequencing_type=genome ar-guid=local-test ref_fasta={tmp_path}/refs/{ref}.fasta cram={cram} '
-            'caller=gatk-stub dragen_mode=false contamination=0.01'
+        command, meta = registration_meta(registration(tasks, tmp_path, 'REGISTER_GVCF', sg_id))
+        assert command == (
+            f'register_analysis.py --dry --project {ds}{suffix} --output {gvcf} --type gvcf '
+            f'--secondary index={gvcf}.tbi --sgs {sg_id}'
         )
+        # as JSON, so dragen_mode is a boolean and contamination a number, not strings
+        assert meta == {
+            'sequencing_type': 'genome',
+            'ar-guid': 'local-test',
+            'ref_fasta': f'{tmp_path}/refs/{ref}.fasta',
+            'cram': str(cram),
+            'caller': 'gatk-stub',
+            'dragen_mode': False,
+            'contamination': 0.01,
+        }
 
 
 @pytest.mark.parametrize(('access_level', 'suffix'), [('standard', ''), ('test', '-test')])
@@ -611,14 +669,16 @@ def test_gvcf_qc_is_registered_as_one_analysis_of_the_gvcf(run, tmp_path, access
         (QC_ONLY, PROJECT, registered),
     ]:
         folder = gvcf_qc_dir(out, ds, sg_id, 'exome')
-        assert registration(tasks, tmp_path, 'REGISTER_GVCF_QC', sg_id) == (
-            f'python3 -m cpg_utils.metamist_registration --dry --project {ds}{suffix} --output {gvcf} '
+        command, meta = registration_meta(registration(tasks, tmp_path, 'REGISTER_GVCF_QC', sg_id))
+        assert command == (
+            f'register_analysis.py --dry --project {ds}{suffix} --output {gvcf} '
             '--type gvcf_qc --secondary '
             f'variant_calling_summary_metrics={folder}/{sg_id}.variant_calling_summary_metrics '
             f'variant_calling_detail_metrics={folder}/{sg_id}.variant_calling_detail_metrics '
             f'bcftools_stats={folder}/{sg_id}.bcftools-stats '
-            f'--sgs {sg_id} --meta sequencing_type=exome ar-guid=local-test'
+            f'--sgs {sg_id}'
         )
+        assert meta == {'sequencing_type': 'exome', 'ar-guid': 'local-test'}
 
 
 def test_gvcf_qc_is_never_registered_when_the_gvcfs_registration_failed(run, tmp_path):

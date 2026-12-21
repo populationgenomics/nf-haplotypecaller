@@ -15,11 +15,11 @@ nf-align's builder:
 - SG IDs are looked up across projects; missing SGs (or ones not visible to this run), and SGs that aren't
   short-read of the requested sequencing type, fail the run, as they were asked for by name
 And these genotyping rules:
-- an SG with a completed, active 'gvcf' analysis is genotyped (the latest one counts), and is never genotyped
+- an SG with a 'gvcf' analysis is genotyped (the latest one counts), and is never genotyped
   again. Its row carries the gVCF, its reference (the one the analysis records, or --genotyped-ref-fasta for a
-  gVCF cpg-flow made), and the ID of the latest completed, active 'gvcf_qc' analysis whose primary file is that
+  gVCF cpg-flow made), and the ID of the latest 'gvcf_qc' analysis whose primary file is that
   same gVCF, or nothing. It needs no CRAM. With --qc_genotyped, main.nf QCs a genotyped SG without gVCF QC
-- any other SG is to genotype. It needs a completed, active 'cram' analysis, a 'cram_qc' analysis whose primary
+- any other SG is to genotype. It needs a 'cram' analysis, a 'cram_qc' analysis whose primary
   file is that same CRAM, and a 'verifybamid' secondary file on that cram_qc analysis, for the contamination
   estimate. A gap in any fails the run, in both modes: genotyping always follows alignment and CRAM QC. Its row
   carries the CRAM, its reference (the one the analysis records, or --aligned-ref-fasta for a CRAM made before
@@ -56,7 +56,7 @@ fragment SgFields on GraphQLSequencingGroup {
             name
         }
     }
-    analyses(type: {in_: ["cram", "cram_qc", "gvcf", "gvcf_qc"]}, active: {eq: true}) {
+    analyses(type: {in_: ["cram", "cram_qc", "gvcf", "gvcf_qc"]}) {
         id
         type
         outputs
