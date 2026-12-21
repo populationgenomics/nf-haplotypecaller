@@ -1,8 +1,9 @@
 #!/usr/bin/env bash
 # One SG's interval gVCFs -> its single-sample, reblocked gVCF, <sg>.g.vcf.gz and .tbi, in the working directory.
 #   1. More than one interval gVCF is merged with gatk MergeVcfs, in the order given (genomic order).
-#   2. cpg-flow's postprocessing, unchanged (genotype.py, postprocess_gvcf): a contig check, INFO/DP dropped,
-#      ReblockGVCF, records outside the no-alt regions dropped, INFO/DS dropped, and the sample renamed to the SG.
+#   2. cpg-flow's postprocessing (genotype.py, postprocess_gvcf), without its re-index: a contig check, INFO/DP
+#      dropped, ReblockGVCF, records outside the no-alt regions dropped, INFO/DS dropped, and the sample renamed to
+#      the SG.
 #   3. The GATK version goes to gatk_version.txt and FREEMIX (freemix.sh) to contamination.txt, for the analysis
 #      meta.
 #   usage: postproc_gvcf.sh <sg_id> <ref.fasta> <noalt.bed> <selfSM> <GQ bands, comma-separated> <heap GB> <gvcf>...
@@ -35,20 +36,17 @@ if [[ $# -gt 1 ]]; then
         -O merged.g.vcf.gz
     GVCF=merged.g.vcf.gz
 else
-    # a local name for the one staged gVCF, so re-indexing it below writes a new index here. The staged .tbi
-    # beside it is a symlink to the GENOTYPE_INTERVAL task's output, which would be rewritten through it
-    GVCF=input.g.vcf.gz
-    ln -s "$1" "${GVCF}"
+    GVCF=$1
 fi
 
 GVCF_NODP=${SG_ID}-nodp.g.vcf.gz
 REBLOCKED=${SG_ID}-reblocked.g.vcf.gz
 OUTPUT=${SG_ID}.g.vcf.gz
 
-# From here on, cpg-flow's postprocessing, with its temporary files in the working directory.
-
-# Reindexing just to make sure the index is not corrupted
-bcftools index -f --tbi $GVCF
+# From here on, cpg-flow's postprocessing, with its temporary files in the working directory, less its first step:
+# re-indexing the gVCF "to make sure the index is not corrupted". The index beside it was written by the tool that
+# wrote the gVCF, HaplotypeCaller or MergeVcfs, so it's fresh; and with one interval, the staged .tbi is a symlink to
+# the GENOTYPE_INTERVAL task's output, which re-indexing would rewrite through it.
 
 EXPECTED_CONTIGS="$(printf 'chr%s ' {1..22})chrX"
 FAIL_FILE=contig_check_failures.txt

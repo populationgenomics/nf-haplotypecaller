@@ -47,6 +47,17 @@ def test_queries_match_metamist_schema(query):
     assert validate(gql(query), use_local_schema=True)
 
 
+@pytest.mark.parametrize('query', [build_samplesheet.COHORTS_QUERY, build_samplesheet.SGS_QUERY])
+def test_queries_fetch_only_completed_analyses(query):
+    # Metamist applies the filter, so the fixtures can't show it: without it, a queued or failed gvcf analysis
+    # would make its SG genotyped
+    fragment = next(d for d in gql(query).document.definitions if d.name.value == 'SgFields')
+    analyses = next(f for f in fragment.selection_set.selections if f.name.value == 'analyses')
+    arguments = {argument.name.value: argument.value for argument in analyses.arguments}
+    [condition] = arguments['status'].fields
+    assert (condition.name.value, condition.value.value) == ('eq', 'COMPLETED')
+
+
 def test_rows_from_the_cohort_fixture(cohort_sgs):
     sheet = rows(cohort_sgs)
     assert [(r['sg_id'], r['dataset'], bool(r.get('cram')), bool(r.get('gvcf'))) for r in sheet] == [

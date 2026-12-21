@@ -173,8 +173,10 @@ gatk --java-options "<heap> -XX:GCTimeLimit=50 -XX:GCHeapFreeLimit=10" Haplotype
 are:
 
 1. If N > 1, `gatk MergeVcfs` the interval gVCFs, in interval order.
-2. Run cpg-flow's postprocessing script unchanged:
-   - `bcftools index --tbi`
+2. Run cpg-flow's postprocessing script, without its first step, a `bcftools index --tbi` of the input "to make sure
+   the index is not corrupted". The index was written by the tool that wrote the gVCF (HaplotypeCaller, or
+   `MergeVcfs`), so it's fresh. With one interval, the staged `.tbi` is a symlink to `GENOTYPE_INTERVAL`'s output,
+   which re-indexing would rewrite. The steps are:
    - fail unless chr1–22 and chrX are present (exomes too)
    - drop `INFO/DP`
    - `ReblockGVCF --reference <ref> -do-qual-approx --floor-blocks -GQB <each reblock_gq_bands>`

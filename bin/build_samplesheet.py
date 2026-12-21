@@ -15,6 +15,7 @@ nf-align's builder:
 - SG IDs are looked up across projects; missing SGs (or ones not visible to this run), and SGs that aren't
   short-read of the requested sequencing type, fail the run, as they were asked for by name
 And these genotyping rules:
+- only completed, active analyses count
 - an SG with a 'gvcf' analysis is genotyped (the latest one counts), and is never genotyped
   again. Its row carries the gVCF, its reference (the one the analysis records, or --genotyped-ref-fasta for a
   gVCF cpg-flow made), and the ID of the latest 'gvcf_qc' analysis whose primary file is that
@@ -45,7 +46,10 @@ COLUMNS = ['sg_id', 'dataset', 'cram', 'cram_ref', 'selfsm', 'gvcf', 'gvcf_ref',
 SEQUENCING_TYPES = {'genome', 'exome'}
 ACCESS_LEVELS = {'full', 'standard', 'test'}
 
-# the SG fields both queries fetch: any existing CRAM, CRAM QC, gVCF and gVCF QC analyses, with their secondary files
+# the SG fields both queries fetch: any completed, active CRAM, CRAM QC, gVCF and gVCF QC analyses, with their
+# secondary files. Without the status filter, Metamist returns analyses in any status, so a queued or failed gvcf
+# analysis (cpg-flow creates them queued, before the job runs) would make its SG genotyped, and never genotyped.
+# active needs no filter: Metamist returns only active analyses unless asked otherwise
 SG_FIELDS = """
 fragment SgFields on GraphQLSequencingGroup {
     id
@@ -56,7 +60,7 @@ fragment SgFields on GraphQLSequencingGroup {
             name
         }
     }
-    analyses(type: {in_: ["cram", "cram_qc", "gvcf", "gvcf_qc"]}) {
+    analyses(type: {in_: ["cram", "cram_qc", "gvcf", "gvcf_qc"]}, status: {eq: COMPLETED}) {
         id
         type
         outputs
