@@ -89,10 +89,10 @@ def postproc(tmp_path):
     log = tmp_path / 'gatk.log'
     env = os.environ | {'PATH': f'{fake_bin}:{BIN}:{os.environ["PATH"]}', 'GATK_LOG': str(log)}
 
-    def _run(*gvcfs: Path, bands: str = '13,20,30,40'):
+    def _run(*gvcfs: Path, bands: str = '13,20,30,40', min_qd: str = '0.0', min_ab: str = '0.0'):
         result = subprocess.run(
             [str(BIN / 'postproc_gvcf.sh'), 'CPG1', 'ref.fasta', str(noalt), str(selfsm), bands, '6',
-             *map(str, gvcfs)],
+             min_qd, min_ab, *map(str, gvcfs)],
             cwd=workdir, env=env, capture_output=True, text=True, check=False,
         )  # fmt: skip
         calls = log.read_text().splitlines() if log.exists() else []
@@ -191,3 +191,53 @@ def test_custom_gq_bands_are_passed_to_reblock(postproc, tmp_path):
     result, _workdir, calls = postproc(gvcf, bands='10,20')
     assert result.returncode == 0, result.stdout + result.stderr
     assert '--floor-blocks -GQB 10 -GQB 20 -O ' in next(c for c in calls if 'ReblockGVCF' in c)
+
+
+# position -> genotype, QUALapprox, VarDP, AD. QD is QUALapprox / VarDP
+CALLS = {
+    300: ('0/1', 400, 40, '20,20,0'),  # good het
+    310: ('0/1', 80, 40, '20,20,0'),  # QD 2
+    320: ('0|1', 400, 40, '36,4,0'),  # AB 0.1, phased
+    330: ('0/1', 400, 40, '32,8,0'),  # AB exactly 0.2
+    340: ('1/1', 80, 40, '0,40,0'),  # QD 2, hom alt
+    350: ('1/1', 1200, 40, '36,4,0'),  # AB isn't applied to a hom alt
+    360: ('0/0', 0, 40, '40,0,0'),  # not a variant call
+}
+
+
+def write_calls(path: Path) -> Path:
+    """write_gvcf's gVCF, with CALLS added to chr1 and the fields the no-call step reads."""
+    write_gvcf(path, CONTIGS)
+    lines = query(path, 'view', '--no-version').splitlines()
+    fields = [
+        '##INFO=<ID=QUALapprox,Number=1,Type=Integer,Description="Sum of PL[0] values">',
+        '##INFO=<ID=VarDP,Number=1,Type=Integer,Description="Depth over variant genotypes">',
+        '##FORMAT=<ID=AD,Number=R,Type=Integer,Description="Allelic depths">',
+    ]
+    calls = [
+        f'chr1\t{pos}\t.\tC\tT,<NON_REF>\t50\t.\tQUALapprox={qual};VarDP={dp}\tGT:AD\t{gt}:{ad}'
+        for pos, (gt, qual, dp, ad) in CALLS.items()
+    ]
+    chrom = next(i for i, line in enumerate(lines) if line.startswith('#CHROM'))
+    lines = lines[:chrom] + fields + [lines[chrom]] + lines[chrom + 1 : chrom + 3] + calls + lines[chrom + 3 :]
+    subprocess.run(['bcftools', 'view', '-Oz', '-o', str(path)], input='\n'.join(lines) + '\n', text=True, check=True)
+    subprocess.run(['tabix', '-f', '-p', 'vcf', str(path)], check=True)
+    return path
+
+
+@pytest.mark.parametrize(
+    ('min_qd', 'min_ab', 'no_calls'),
+    [('0.0', '0.0', set()), ('3', '0.0', {310, 340}), ('0', '0.2', {320}), ('3.0', '0.2', {310, 320, 340})],
+)
+def test_weak_calls_are_set_to_no_call(postproc, tmp_path, min_qd, min_ab, no_calls):
+    gvcf = write_calls(tmp_path / 'CPG1.0001.g.vcf.gz')
+    result, workdir, _calls = postproc(gvcf, min_qd=min_qd, min_ab=min_ab)
+    assert result.returncode == 0, result.stdout + result.stderr
+    out = workdir / 'CPG1.g.vcf.gz'
+    rows = [line.split() for line in query(out, 'query', '-r', 'chr1:300-', '-f', '%POS [%GT %AD]\n').splitlines()]
+    # every record is kept, with its AD
+    assert {int(pos): (gt, ad) for pos, gt, ad in rows} == {
+        pos: ('./.' if pos in no_calls else gt, ad) for pos, (gt, _qual, _dp, ad) in CALLS.items()
+    }
+    # reference blocks, and calls without the annotations, are untouched
+    assert query(out, 'query', '-r', 'chr1:100-250', '-f', '[%GT]\n').split() == ['0/0', '0/1']

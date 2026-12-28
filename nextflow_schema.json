@@ -90,6 +90,19 @@
                     "items": { "type": "integer", "minimum": 1 },
                     "default": [13, 20, 30, 40],
                     "description": "ReblockGVCF's GQ bands (-GQB). A list, so set it in a config or params file rather than on the command line."
+                },
+                "nocall_min_qd": {
+                    "type": "number",
+                    "default": 0,
+                    "minimum": 0,
+                    "description": "Set variant calls with a lower QD to no-call in the final gVCF. 0 turns this off."
+                },
+                "nocall_min_ab": {
+                    "type": "number",
+                    "default": 0,
+                    "minimum": 0,
+                    "exclusiveMaximum": 1,
+                    "description": "Set hets with a lower fraction of reads supporting the ALT to no-call in the final gVCF. 0 turns this off."
                 }
             }
         },

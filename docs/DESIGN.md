@@ -53,6 +53,8 @@ Switches and tuning, all with defaults in `nextflow.config`:
 | `downsample_reads`      | 20                 | HaplotypeCaller's `--max-reads-per-alignment-start`, for genomes only                        |
 | `pairhmm_threads`       | 4                  | HaplotypeCaller's `--native-pair-hmm-threads`                                                |
 | `reblock_gq_bands`      | `[13, 20, 30, 40]` | `ReblockGVCF`'s GQ bands                                                                     |
+| `nocall_min_qd`         | 0 (off)            | variant calls with a lower QD are set to no-call                                             |
+| `nocall_min_ab`         | 0 (off)            | hets with a lower fraction of reads supporting the ALT are set to no-call                    |
 
 As in nf-align, `main.nf`'s `params {}` block declares the types, `validateParams()` checks what the types can't,
 there is no `outputDir`, and the launcher supplies `-work-dir` and `google.project`.
@@ -181,6 +183,9 @@ are:
    - drop `INFO/DP`
    - `ReblockGVCF --reference <ref> -do-qual-approx --floor-blocks -GQB <each reblock_gq_bands>`
    - keep only `noalt_bed`
+   - if `nocall_min_qd` or `nocall_min_ab` is set, set weak calls to `./.` with `bcftools +setGT`. This isn't in
+     cpg-flow. Records are kept, so there are no gaps, and only `GT` changes: a tool that genotypes from `PL`, such
+     as `GenotypeGVCFs`, would call them again. [The HG001 comparison](GVCF-COMPARISON-HG001.md) has the evidence
    - drop `INFO/DS`
    - rename the sample to the SG ID
    - `tabix`
@@ -238,7 +243,8 @@ number.
 register_analysis.py --project <SG's dataset>[-test] --output <gvcf> --type gvcf \
     --secondary index=<gvcf>.tbi --sgs <sg> \
     --meta '{"sequencing_type": "<type>", "ar-guid": "<arGuid>", "ref_fasta": "<ref>", "cram": "<source CRAM>",
-             "caller": "gatk-<version>", "dragen_mode": false, "contamination": <FREEMIX>}'
+             "caller": "gatk-<version>", "dragen_mode": false, "contamination": <FREEMIX>,
+             "nocall_min_qd": <QD>, "nocall_min_ab": <AB>}'
 ```
 
 `REGISTER_GVCF_QC` runs once the SG's gVCF QC is complete *and* its `gvcf` analysis exists (registered by
