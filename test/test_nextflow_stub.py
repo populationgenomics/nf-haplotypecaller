@@ -165,6 +165,8 @@ def test_exactly_one_of_cohorts_or_sgids_is_needed(run, inputs):
         (('--genotyping_intervals', '-1'), '--genotyping_intervals must be 0 (the default for the sequencing type) or'),
         (('--pairhmm_threads', '0'), '--pairhmm_threads must be at least 1, got 0'),
         (('--downsample_reads', '0'), '--downsample_reads must be at least 1, got 0'),
+        (('--nocall_min_qd', '-1'), '--nocall_min_qd must be 0 (off) or more, got -1'),
+        (('--nocall_min_ab', '1'), '--nocall_min_ab must be 0 (off) or a fraction below 1, got 1'),
         (('--register_wait_minutes', '0'), '--register_wait_minutes must be at least 1, got 0'),
     ],
 )
@@ -497,8 +499,22 @@ def test_interval_gvcfs_are_postprocessed_in_genomic_order(run, tmp_path, count)
         selfsm = f'{sg_id}.verify-bamid.selfSM'
         bands = '13,20,30,40'
         assert command.split() == [
-            'postproc_gvcf.sh', sg_id, f'ref/{ref}.fasta', 'noalt/noalt.bed.gz', selfsm, bands, '3', *gvcfs.split(),
+            'postproc_gvcf.sh', sg_id, f'ref/{ref}.fasta', 'noalt/noalt.bed.gz', selfsm, bands, '3', '0.0', '0.0',
+            *gvcfs.split(),
         ]  # fmt: skip
+
+
+def test_no_call_thresholds_reach_postprocessing_and_the_analysis(run, tmp_path):
+    # a whole number and a fraction, from a params file
+    params_file = tmp_path / 'params.yaml'
+    params_file.write_text('nocall_min_qd: 3\nnocall_min_ab: 0.2\n')
+    result, _out, tasks = run('-params-file', str(params_file), '--register', 'true')
+    assert result.returncode == 0, result.stdout + result.stderr
+    command = (task_dir(tasks, tmp_path, 'GENOTYPE:POSTPROC_GVCF (CPG1)') / '.command.out').read_text().split()
+    assert [float(value) for value in command[7:9]] == [3, 0.2]
+    registered = (task_dir(tasks, tmp_path, 'REGISTER_GVCF (CPG1)') / '.command.out').read_text()
+    meta = json.loads(registered.split('--meta ')[1])
+    assert (meta['nocall_min_qd'], meta['nocall_min_ab']) == (3, 0.2)
 
 
 def test_a_failed_interval_drops_only_that_sg_and_resume_finishes_it(run, tmp_path):
@@ -653,6 +669,8 @@ def test_each_new_gvcf_is_registered_at_its_published_path_in_its_sgs_project(ru
             'caller': 'gatk-stub',
             'dragen_mode': False,
             'contamination': 0.01,
+            'nocall_min_qd': 0.0,
+            'nocall_min_ab': 0.0,
         }
 
 

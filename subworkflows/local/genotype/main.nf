@@ -24,6 +24,8 @@ workflow GENOTYPE {
     downsample_reads // HaplotypeCaller's --max-reads-per-alignment-start, for genomes only
     pairhmm_threads
     gq_bands         // ReblockGVCF's GQ bands
+    min_qd           // calls with a lower QD are set to no-call. 0: off
+    min_ab           // hets with a lower ALT read fraction are set to no-call. 0: off
 
     main:
     // GATK reads the CRAM by URI. A cloud Path's toString() drops its gs:// scheme, so a Path is turned into its URI
@@ -59,7 +61,7 @@ workflow GENOTYPE {
 
     // the GATK version and contamination, recorded by the task, go into meta for the gvcf analysis. The
     // contamination is a number, exactly as freemix.sh read it (which checked it is one)
-    def postprocessed = POSTPROC_GVCF(grouped, noalt_bed, gq_bands)
+    def postprocessed = POSTPROC_GVCF(grouped, noalt_bed, gq_bands, min_qd, min_ab)
         .map { meta, gvcf, tbi, version, contamination ->
             [meta + [gatk_version: version.text.trim(), contamination: contamination.text.trim().toBigDecimal()], gvcf, tbi]
         }

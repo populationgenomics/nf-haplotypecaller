@@ -35,6 +35,8 @@ params {
     downsample_reads: Integer
     pairhmm_threads: Integer
     reblock_gq_bands: List<Integer>
+    nocall_min_qd: Float
+    nocall_min_ab: Float
 
     aligned_ref_fasta: String
     genotyped_ref_fasta: String
@@ -141,6 +143,12 @@ def validateParams() {
     }
     if (!params.reblock_gq_bands || params.reblock_gq_bands.any { band -> band < 1 }) {
         error("--reblock_gq_bands must be a list of positive GQs, got ${params.reblock_gq_bands}")
+    }
+    if (params.nocall_min_qd < 0) {
+        error("--nocall_min_qd must be 0 (off) or more, got ${params.nocall_min_qd}")
+    }
+    if (params.nocall_min_ab < 0 || params.nocall_min_ab >= 1) {
+        error("--nocall_min_ab must be 0 (off) or a fraction below 1, got ${params.nocall_min_ab}")
     }
 }
 
@@ -255,6 +263,8 @@ workflow {
         params.downsample_reads,
         params.pairhmm_threads,
         params.reblock_gq_bands,
+        params.nocall_min_qd,
+        params.nocall_min_ab,
     )
 
     // every new gVCF, against the reference its CRAM was written with, and each QC-only SG's registered gVCF,
@@ -268,8 +278,8 @@ workflow {
     if (params.register) {
         // one analysis per new gVCF, with its index as a secondary file. Its meta records how it was made: the
         // reference and CRAM it came from, the caller, that it wasn't genotyped in DRAGEN mode (unlike cpg-flow's),
-        // and the contamination fraction it was genotyped with. Registered as JSON, so dragen_mode is a boolean and
-        // contamination a number
+        // the contamination fraction it was genotyped with, and the thresholds weak calls were set to no-call below
+        // (0: off). Registered as JSON, so dragen_mode is a boolean and the rest are numbers
         def registered = REGISTER_GVCF(
             genotyped.gvcf.map { meta, _gvcf, _tbi ->
                 def files = gvcfFiles(meta)
@@ -281,6 +291,8 @@ workflow {
                     caller: "gatk-${meta.gatk_version}",
                     dragen_mode: false,
                     contamination: meta.contamination,
+                    nocall_min_qd: params.nocall_min_qd,
+                    nocall_min_ab: params.nocall_min_ab,
                 ]
                 [meta, files.gvcf, files.subMap('index'), analysis_meta]
             },
